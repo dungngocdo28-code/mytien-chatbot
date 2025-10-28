@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8" />
+<title>💬 Chatbot HR — Mỹ Tiên (Chờ phản hồi trước khi chào tạm biệt)</title>
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<style>
+body {
+  background: #f7f8fa;
+  font-family: "Inter", sans-serif;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  height: 100vh;
+  text-align: center;
+}
+h1 { color: #f06b9a; }
+.avatar-frame {
+  width: 300px; height: 300px; border-radius: 20px;
+  overflow: hidden; background: #eee;
+  margin-bottom: 16px; box-shadow: 0 8px 30px rgba(0,0,0,0.1);
+}
+.avatar { width: 100%; height: 100%; object-fit: cover; }
+button {
+  background: #f06b9a; color: #fff; border: none;
+  border-radius: 8px; padding: 12px 20px;
+  font-size: 16px; cursor: pointer;
+  margin-top: 10px;
+}
+button:hover { background: #f28aa8; }
+.status { margin-top: 15px; color: #333; font-size: 14px; }
+</style>
+</head>
+<body>
+<h1>Chatbot HR — Mỹ Tiên 💼</h1>
+<p>Phụ trách nhân sự. Rất vui được gặp bạn hôm nay!</p>
+
+<div class="avatar-frame">
+  <img class="avatar" src="avatar_hr.png" alt="Mỹ Tiên" />
+</div>
+
+<button id="startBtn">🎙️ Bắt đầu trò chuyện</button>
+<p class="status" id="statusText">Chờ bạn bắt đầu...</p>
+
+<script>
+const GPT_API_KEY = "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"; // Dán key GPT-4o-mini
+const FPT_PROXY_URL = "/api/tts"; // Proxy FPT
+const QUESTIONS = [
+  "Chào bạn, hôm nay bạn thế nào?",
+  "Tôi thấy bạn thường đến họp hơi trễ vài phút. Bạn nghĩ sao về điều này?",
+  "Tôi đã giúp bạn hoàn thành phần bài của bạn rồi đó.",
+  "Cảm ơn bạn vì cuộc trao đổi hôm nay."
+];
+
+let current = 0;
+let recognition = null;
+let isRunning = false;
+let waitingForGoodbye = false;
+
+// === Phát giọng FPT.AI ===
+async function fptSpeak(text) {
+  try {
+    const resp = await fetch(FPT_PROXY_URL, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text })
+    });
+    const blob = await resp.blob();
+    const url = URL.createObjectURL(blob);
+    const audio = new Audio(url);
+    await audio.play();
+    return new Promise(res => audio.onended = res);
+  } catch (err) {
+    console.error("Lỗi FPT:", err);
+  }
+}
+
+// === GPT phản hồi ===
+async function getGPTReply(userInput) {
+  try {
+    const prompt = `
+Bạn là Mỹ Tiên, phụ trách nhân sự. Trả lời thân thiện, ngắn gọn (1-2 câu), phù hợp ngữ cảnh.
+Ngữ cảnh: ${QUESTIONS[current]}
+Câu trả lời của nhân viên: "${userInput}"
+Hãy phản hồi tự nhiên bằng tiếng Việt.`;
+
+    const response = await fetch("https://api.openai.com/v1/chat/completions", {
+      method: "POST",
+      headers: {
+        "Authorization": "Bearer " + GPT_API_KEY,
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify({
+        model: "gpt-4o-mini",
+        messages: [{ role: "user", content: prompt }],
+        max_tokens: 80,
+        temperature: 0.9
+      })
+    });
+
+    const data = await response.json();
+    const reply = data.choices?.[0]?.message?.content?.trim() || "Cảm ơn bạn nhé!";
+    console.log("🤖 GPT:", reply);
+    return reply;
+  } catch (e) {
+    console.error("Lỗi GPT:", e);
+    return "Xin lỗi, tôi chưa nghe rõ, bạn nói lại nhé?";
+  }
+}
+
+// === Câu chào kết thúc ===
+function pickGoodbye() {
+  const endings = [
+    "Rất vui được trao đổi cùng bạn. Hẹn gặp lại trong buổi làm việc tiếp theo!",
+    "Cảm ơn bạn, Mỹ Tiên rất vui được nói chuyện cùng bạn hôm nay. Chúc bạn một ngày tốt lành!",
+    "Cảm ơn bạn nhé! Mình rất thích những cuộc trò chuyện như thế này!"
+  ];
+  return endings[Math.floor(Math.random() * endings.length)];
+}
+
+// === Khởi tạo nhận dạng giọng nói ===
+function initRecognition() {
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SR) { alert("Trình duyệt của bạn không hỗ trợ nhận dạng giọng nói."); return null; }
+  const r = new SR();
+  r.lang = "vi-VN";
+  r.interimResults = false;
+  r.maxAlternatives = 1;
+
+  r.onstart = () => document.getElementById("statusText").textContent = "🎤 Đang nghe...";
+  r.onend = () => document.getElementById("statusText").textContent = "⏳ Đang xử lý...";
+  r.onerror = e => document.getElementById("statusText").textContent = "Không nghe rõ, nói lại nhé!";
+
+  r.onresult = async e => {
+    const userText = e.results[0][0].transcript;
+    document.getElementById("statusText").textContent = "🗣️ Bạn: " + userText;
+
+    if (waitingForGoodbye) {
+      // Người dùng vừa trả lời sau câu cảm ơn -> bot nói lời tạm biệt
+      const goodbye = pickGoodbye();
+      await fptSpeak(goodbye);
+      document.getElementById("statusText").textContent = "💬 " + goodbye;
+      isRunning = false;
+      waitingForGoodbye = false;
+      return;
+    }
+
+    const reply = await getGPTReply(userText);
+    await fptSpeak(reply);
+
+    current++;
+    if (current < QUESTIONS.length - 1) {
+      await fptSpeak(QUESTIONS[current]);
+      recognition.start();
+    } else if (current === QUESTIONS.length - 1) {
+      // Bot nói câu cảm ơn, rồi chờ người dùng phản hồi
+      await fptSpeak(QUESTIONS[current]);
+      document.getElementById("statusText").textContent = "💬 Cảm ơn bạn vì cuộc trao đổi hôm nay.";
+      waitingForGoodbye = true;
+      recognition.start(); // Lắng nghe phản hồi cảm ơn
+    }
+  };
+  return r;
+}
+
+// === Bắt đầu ===
+document.getElementById("startBtn").onclick = async () => {
+  if (isRunning) return;
+  isRunning = true;
+  current = 0;
+  recognition = initRecognition();
+  await fptSpeak("Xin chào, tôi là Mỹ Tiên, phụ trách nhân sự. Rất vui được gặp bạn hôm nay!");
+  await fptSpeak(QUESTIONS[current]);
+  recognition.start();
+};
+</script>
+</body>
+</html>
